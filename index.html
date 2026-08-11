@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>試教抽題轉盤系統</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background-color: #f4f6f9; color: #333; padding: 20px; }
+    .container { max-width: 900px; margin: 0 auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+    h1 { text-align: center; font-size: 20px; color: #1e3a8a; margin-bottom: 20px; border-bottom: 2px solid #e2e8f0; padding-bottom: 15px; }
+    
+    .main-content { display: flex; flex-wrap: wrap; gap: 30px; justify-content: center; align-items: center; }
+    .wheel-section { position: relative; width: 320px; height: 320px; display: flex; justify-content: center; align-items: center; }
+    .pointer { position: absolute; top: -10px; z-index: 10; width: 0; height: 0; border-left: 15px solid transparent; border-right: 15px solid transparent; border-top: 25px solid #dc2626; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.2)); }
+    canvas { width: 300px; height: 300px; transition: transform 4s cubic-bezier(0.15, 0.99, 0.18, 0.99); }
+    
+    .control-panel { flex: 1; min-width: 280px; display: flex; flex-direction: column; gap: 15px; }
+    .input-group { display: flex; flex-direction: column; gap: 5px; }
+    .input-group label { font-size: 14px; font-weight: bold; color: #475569; }
+    .input-group input { padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 16px; }
+    
+    .btn { padding: 12px; border: none; border-radius: 6px; font-size: 16px; font-weight: bold; cursor: pointer; transition: background 0.2s; }
+    .btn-primary { background: #2563eb; color: white; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-primary:disabled { background: #94a3b8; cursor: not-allowed; }
+    .btn-secondary { background: #64748b; color: white; }
+    .btn-secondary:hover { background: #475569; }
+    .btn-success { background: #059669; color: white; }
+    .btn-success:hover { background: #047857; }
+    
+    .result-card { background: #eff6ff; border: 2px dashed #3b82f6; padding: 15px; border-radius: 8px; margin-top: 10px; text-align: center; }
+    .result-title { font-size: 14px; color: #1e40af; font-weight: bold; }
+    .result-content { font-size: 18px; color: #1e293b; font-weight: bold; margin-top: 5px; }
+    
+    .history-section { margin-top: 30px; }
+    .history-section h2 { font-size: 16px; margin-bottom: 10px; color: #334155; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
+    th, td { padding: 10px; border-bottom: 1px solid #e2e8f0; }
+    th { background: #f8fafc; color: #64748b; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <h1>桃園市立中壢高商115學年度第2次教師甄選/健康與護理科試教籤</h1>
+  
+  <div class="main-content">
+    <div class="wheel-section">
+      <div class="pointer"></div>
+      <canvas id="wheel" width="300" height="300"></canvas>
+    </div>
+    
+    <div class="control-panel">
+      <div class="input-group">
+        <label for="candidateId">應考人編號 / 姓名：</label>
+        <input type="text" id="candidateId" placeholder="例如：A01 考生">
+      </div>
+      
+      <button class="btn btn-primary" id="spinBtn" onclick="spinWheel()">開始轉盤抽題</button>
+      <button class="btn btn-secondary" onclick="resetForNext()">下一位應考人（重置）</button>
+      
+      <div class="result-card" id="resultCard" style="display:none;">
+        <div class="result-title">抽中題目：</div>
+        <div class="result-content" id="resultText"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="history-section">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+      <h2>抽題歷史紀錄</h2>
+      <button class="btn btn-success" style="padding: 6px 12px; font-size: 14px;" onclick="exportCSV()">匯出紀錄 CSV</button>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>時間</th>
+          <th>應考人</th>
+          <th>籤號</th>
+          <th>抽中題目</th>
+        </tr>
+      </thead>
+      <tbody id="historyBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+  const topics = [
+    { num: "籤 1", text: "第1章 愛自己好健康 - [1-2] 青少年常見健康問題" },
+    { num: "籤 2", text: "第4章 健康心世界 - [4-3] 享受青春不憂鬱" },
+    { num: "籤 3", text: "第6章 擁抱青春擁抱愛 - [6-1] 健康的性" }
+  ];
+
+  const canvas = document.getElementById('wheel');
+  const ctx = canvas.getContext('2d');
+  const colors = ['#f87171', '#60a5fa', '#34d399'];
+  let currentAngle = 0;
+  let isSpinning = false;
+  let historyLogs = [];
+
+  function drawWheel() {
+    const numSegments = topics.length;
+    const arc = (2 * Math.PI) / numSegments;
+    
+    for (let i = 0; i < numSegments; i++) {
+      const angle = i * arc;
+      ctx.beginPath();
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.moveTo(150, 150);
+      ctx.arc(150, 150, 140, angle, angle + arc);
+      ctx.lineTo(150, 150);
+      ctx.fill();
+
+      // 繪製籤號文字
+      ctx.save();
+      ctx.fillStyle = "white";
+      ctx.font = "bold 18px sans-serif";
+      ctx.translate(150 + Math.cos(angle + arc / 2) * 90, 150 + Math.sin(angle + arc / 2) * 90);
+      ctx.rotate(angle + arc / 2 + Math.PI / 2);
+      ctx.fillText(topics[i].num, -ctx.measureText(topics[i].num).width / 2, 0);
+      ctx.restore();
+    }
+  }
+
+  function spinWheel() {
+    if (isSpinning) return;
+    const candidateInput = document.getElementById('candidateId').value.trim();
+    const candidate = candidateInput || `應考人 ${historyLogs.length + 1}`;
+    
+    isSpinning = true;
+    document.getElementById('spinBtn').disabled = true;
+    document.getElementById('resultCard').style.display = 'none';
+
+    const selectedIndex = Math.floor(Math.random() * topics.length);
+    const segmentAngle = 360 / topics.length;
+    // 計算轉動角度（加上多轉的圈數 5-8 圈，指針在頂部 270 度）
+    const targetDegree = 270 - (selectedIndex * segmentAngle + segmentAngle / 2);
+    const extraRounds = (Math.floor(Math.random() * 4) + 5) * 360;
+    const totalRotation = extraRounds + targetDegree;
+
+    canvas.style.transform = `rotate(${totalRotation}deg)`;
+
+    setTimeout(() => {
+      const drawnTopic = topics[selectedIndex];
+      const now = new Date().toLocaleTimeString();
+
+      document.getElementById('resultText').innerText = `${drawnTopic.num}：${drawnTopic.text}`;
+      document.getElementById('resultCard').style.display = 'block';
+
+      // 新增紀錄
+      historyLogs.unshift({
+        time: now,
+        candidate: candidate,
+        num: drawnTopic.num,
+        topic: drawnTopic.text
+      });
+
+      updateHistoryTable();
+      isSpinning = false;
+    }, 4000);
+  }
+
+  function updateHistoryTable() {
+    const tbody = document.getElementById('historyBody');
+    tbody.innerHTML = historyLogs.map(log => `
+      <tr>
+        <td>${log.time}</td>
+        <td>${log.candidate}</td>
+        <td>${log.num}</td>
+        <td>${log.topic}</td>
+      </tr>
+    `).join('');
+  }
+
+  function resetForNext() {
+    if (isSpinning) return;
+    document.getElementById('candidateId').value = '';
+    document.getElementById('resultCard').style.display = 'none';
+    document.getElementById('spinBtn').disabled = false;
+    canvas.style.transition = 'none';
+    canvas.style.transform = 'rotate(0deg)';
+    setTimeout(() => {
+      canvas.style.transition = 'transform 4s cubic-bezier(0.15, 0.99, 0.18, 0.99)';
+    }, 50);
+  }
+
+  function exportCSV() {
+    if (historyLogs.length === 0) {
+      alert('尚無抽題紀錄！');
+      return;
+    }
+    let csvContent = "\uFEFF時間,應考人,籤號,抽中題目\n";
+    historyLogs.forEach(row => {
+      csvContent += `"${row.time}","${row.candidate}","${row.num}","${row.topic}"\n`;
+    });
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `抽題紀錄_${new Date().toISOString().slice(0,10)}.csv`;
+    a.click();
+  }
+
+  drawWheel();
+</script>
+</body>
+</html>
